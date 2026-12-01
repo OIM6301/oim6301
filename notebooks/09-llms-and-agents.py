@@ -374,7 +374,7 @@ def _():
 
 
 @app.cell
-def _(MODEL, SENTENCE, client, text_of):
+def _(MODEL, SENTENCE, client, mo, text_of):
     first_request = {
         "model": MODEL,
         "max_tokens": 300,
@@ -382,7 +382,7 @@ def _(MODEL, SENTENCE, client, text_of):
         "messages": [{"role": "user", "content": SENTENCE}],
     }
     first_reply = client.messages.create(**first_request)
-    text_of(first_reply)
+    mo.md(text_of(first_reply))
     return (first_request,)
 
 
