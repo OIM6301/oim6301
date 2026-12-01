@@ -723,7 +723,7 @@ def _(mo):
     1. Change `SENTENCE` to something a home buyer of your own might write, and run the cells again. Is the county the one you meant?
     2. Write a sentence that names no county and no town. In a markdown cell, describe what the model did and what your product should do then.
     3. In `INSTRUCTIONS`, change one word, such as *county* to *town*, and run `ask_for_values` again. In a markdown cell, describe what changed and whether `check_values` caught it.
-    4. Change `PRIORITY_SENTENCE` to a sentence of your own, and predict the label before you run it. Then write one that fits no label, and check that the product asks again.
+    4. Change `PRIORITY_SENTENCE` to a sentence of your own, and predict the label before you run it. Then write one that fits no label, such as one about trains, and look at what the model does. In a markdown cell, describe how you would let it say that nothing fits.
     5. In `explain_result`, delete *and compute no new ones*, and run it again. Does `numbers_not_given` list anything now?
 
     **Going further.** Ask your agent to add a third value, the number of bedrooms, to the JSON and to `check_values`.
