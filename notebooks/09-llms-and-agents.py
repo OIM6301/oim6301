@@ -252,7 +252,12 @@ def _(mo):
     1. Click the button below. It saves the town names as `input.txt` in the root folder of your repository, and Karpathy's file as `scripts/microgpt.py`, from [his page on GitHub](https://gist.github.com/karpathy/8627fe009c40f57531cb18360106ce95).
     2. In a Terminal in the root folder of your repository, run `uv run python scripts/microgpt.py`.
 
-    It takes from one to a few minutes. It prints the loss at every step, then 20 names it made up.
+    It prints `num docs: 351` first, then the loss at every step, then 20 names it made up. If the first line shows a larger number, the Terminal is not in the root folder: microgpt did not find `input.txt` and trained on a list of names of its own.
+
+    **If the button shows an error**, make the two files by hand:
+
+    1. Open [microgpt.py](https://gist.githubusercontent.com/karpathy/8627fe009c40f57531cb18360106ce95/raw/14fb038816c7aae0bb9342c2dbf1a51dd134a5ff/microgpt.py), select all the text and copy it. In VS Code's file list, click **New File**, type `scripts/microgpt.py`, which makes the `scripts` folder too, paste and save.
+    2. On the course website's [Downloads](/downloads/) page, open **Town names for microgpt**, copy the text, and paste it into a new file named `input.txt` in the root folder.
     """)
     return
 
