@@ -767,7 +767,7 @@ def _(TEST_SENTENCES, ask_for_values, pl):
     _input_tokens = _output_tokens = 0
     for _sentence, _expected_price, _expected_county in TEST_SENTENCES:
         _values, _reply = ask_for_values(_sentence)
-        _input_tokens += _reply.usage.input_tokens
+        _input_tokens += _reply.usage.input_tokens + (_reply.usage.cache_read_input_tokens or 0)
         _output_tokens += _reply.usage.output_tokens
         _rows.append({
             "sentence": _sentence,
@@ -785,7 +785,7 @@ def _(TEST_SENTENCES, ask_for_values, pl):
 @app.cell(hide_code=True)
 def _(mo):
     mo.md(r"""
-    **How many came back right, and what it cost.** Every reply carries `usage`, the tokens the request sent and the tokens the model wrote. OpenRouter passes each request to one of several companies that run this model, and they charge different prices. For the class key, the highest is $0.60 for a million input tokens and $2.40 for a million output tokens (read on 2026-11-30), so the next cell gives the most the whole test could have cost.
+    **How many came back right, and what it cost.** Every reply carries `usage`, the tokens the request sent and the tokens the model wrote. The input count adds the tokens read from a cache (section 5 says what that is). OpenRouter passes each request to one of several companies that run this model, and they charge different prices. For the class key, the highest is $0.60 for a million input tokens and $2.40 for a million output tokens (read on 2026-11-30), so the next cell gives the most the whole test could have cost.
     """)
     return
 
@@ -857,6 +857,8 @@ def _(county_names):
 def _(mo):
     mo.md(r"""
     The loop runs at most five turns. Each turn sends the whole conversation, which is how the model knows what happened in the turns before. When the reply's `stop_reason` is `tool_use`, the code runs the tool and adds both the request and the result to the conversation; any other `stop_reason` means the model is done. The table shows each turn.
+
+    **Tokens read** adds two numbers from `usage`. When a request starts the same way as one sent a moment earlier, the company running the model can read that start from a **cache**, which is cheaper, and counts it in `cache_read_input_tokens` instead of `input_tokens`. The model reads both, so the cell adds them.
     """)
     return
 
@@ -883,7 +885,7 @@ def _(MODEL, SENTENCE, client, counties_tool, pl, run_tool, text_of):
             "turn": _turn,
             "stop_reason": _reply.stop_reason,
             "blocks": ", ".join(block.type for block in _reply.content),
-            "input tokens": _reply.usage.input_tokens,
+            "tokens read": _reply.usage.input_tokens + (_reply.usage.cache_read_input_tokens or 0),
         })
         if _reply.stop_reason != "tool_use":
             break
