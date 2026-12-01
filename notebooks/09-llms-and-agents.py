@@ -31,13 +31,14 @@ def _():
     import json
     import os
     import random
+    import re
     from collections import Counter
 
     import duckdb
     import polars as pl
     import requests
 
-    return Counter, duckdb, json, os, pl, random, requests
+    return Counter, duckdb, json, os, pl, random, re, requests
 
 
 @app.cell(hide_code=True)
@@ -177,7 +178,7 @@ def _(mo):
     The next cell writes 12 names and counts how many of them are real towns. It starts from the same random seed every time, so you get the same names as everyone else.
 
     1. 🙋 Before you change `LETTERS_LOOKED_AT` from `1` to `3`, write down whether you expect more real towns or fewer. Then change it and run the cell. *Check yourself: with 1 letter, 0 of 12 are real towns; with 3 letters, 7 of 12.*
-    2. With 3 letters, change `TEMPERATURE` to `0.3`, then to `2.0`. In a markdown cell under it, name what changes in the names. *Check yourself: 4 of 12 are real towns at 0.3, and 5 of 12 at 2.0.*
+    2. Set `LETTERS_LOOKED_AT` back to `1`. Change `TEMPERATURE` to `0.3`, then to `2.0`. In a markdown cell under it, name what changes in the names. *Check yourself: at 0.3 the names start* m, wan, bon, burton*; at 2.0 they start* gashfinachestin, nblepexfonen.
     3. Among the names that are not real towns, find one that sounds like a Massachusetts town. In a markdown cell, say what a person would need to know to tell that it is not one.
 
     **Going further.** Write the names of something else into `town_names`, such as the products of a store you know, and see what the model makes of them.
@@ -592,11 +593,138 @@ def _(SENTENCE, find_towns):
 @app.cell(hide_code=True)
 def _(mo):
     mo.md(r"""
+    **A second kind of AI step: choosing a category.** Some products need the model to pick one item from a list the code already has. Here a buyer says what matters most, and the product sorts the towns by it. `PRIORITIES` maps each label to the column it sorts by, and `towns_by_priority` does the sorting with no model at all. The next cell sorts Norfolk's towns by the tax on an $800,000 house.
+    """)
+    return
+
+
+@app.cell
+def _(ask):
+    PRIORITIES = {
+        "lowest tax": "tax_on_this_house",
+        "cheapest homes": "typical_home_value",
+        "highest income": "income_per_person",
+    }
+
+    def towns_by_priority(label, county, price):
+        towns = ask(
+            """
+            SELECT t.name AS town,
+                   round(? * h.residential_rate_per_thousand / 1000)::BIGINT AS tax_on_this_house,
+                   h.average_single_family_value_dollars AS typical_home_value,
+                   t.income_per_capita_dollars AS income_per_person
+            FROM towns AS t
+            JOIN tax_history AS h ON h.dor_code = t.dor_code
+            WHERE h.fiscal_year = 2026 AND t.county = ?
+            """,
+            [price, county],
+        )
+        return towns.sort(PRIORITIES[label], descending=label == "highest income")
+
+    towns_by_priority("lowest tax", "Norfolk", 800_000).head(5)
+    return PRIORITIES, towns_by_priority
+
+
+@app.cell(hide_code=True)
+def _(mo):
+    mo.md(r"""
+    The model's only job is to reply with one of the labels. The check is that the reply is one of them; anything else gives `None`, and the product asks the buyer again. The label picks a column from a dictionary our code wrote, so the model's words never reach the query.
+
+    🙋 Before you run the next cell, predict which label the model picks for `PRIORITY_SENTENCE`.
+    """)
+    return
+
+
+@app.cell
+def _(MODEL, PRIORITIES, client, text_of, towns_by_priority):
+    PRIORITY_SENTENCE = "We just want the smallest property tax bill we can find."
+
+    def choose_priority(sentence):
+        model_reply = client.messages.create(
+            model=MODEL,
+            max_tokens=50,
+            thinking={"type": "disabled"},
+            system=(
+                "Read what a home buyer wrote. Reply with exactly one of these labels "
+                "and nothing else: " + ", ".join(PRIORITIES)
+            ),
+            messages=[{"role": "user", "content": sentence}],
+        )
+        label = text_of(model_reply).strip().strip(".").lower()
+        return label if label in PRIORITIES else None
+
+    _label = choose_priority(PRIORITY_SENTENCE)
+    (
+        _label,
+        towns_by_priority(_label, "Norfolk", 800_000).head(5)
+        if _label
+        else "No label matched. Ask the buyer again.",
+    )
+    return
+
+
+@app.cell(hide_code=True)
+def _(mo):
+    mo.md(r"""
+    **A third kind: explaining a result.** Here the query computes the numbers, and the model only puts them into words. `facts_about` writes down what our code found for one county, and `numbers_not_given` is the check: it lists every number in a reply that the facts do not contain. A number it lists is not always wrong, but our code did not compute it, so read it before you show it to anyone.
+    """)
+    return
+
+
+@app.cell
+def _(re, towns_by_priority):
+    def facts_about(towns, county, price):
+        lowest = towns.row(0, named=True)
+        highest = towns.row(-1, named=True)
+        return (
+            f"County: {county}. Price of the house: ${price:,}. "
+            f"Towns compared: {towns.height}. "
+            f"Lowest tax: {lowest['town']}, ${lowest['tax_on_this_house']:,}. "
+            f"Highest tax: {highest['town']}, ${highest['tax_on_this_house']:,}."
+        )
+
+    def numbers_not_given(text, facts):
+        numbers = [number.rstrip(",") for number in re.findall(r"\d[\d,]*", text)]
+        return [number for number in numbers if number not in facts]
+
+    norfolk_facts = facts_about(towns_by_priority("lowest tax", "Norfolk", 800_000), "Norfolk", 800_000)
+    norfolk_facts
+    return norfolk_facts, numbers_not_given
+
+
+@app.cell
+def _(MODEL, client, norfolk_facts, numbers_not_given, text_of):
+    def explain_result(facts):
+        model_reply = client.messages.create(
+            model=MODEL,
+            max_tokens=200,
+            thinking={"type": "disabled"},
+            system=(
+                "Explain these facts to a home buyer in two sentences. "
+                "Use only the numbers given, and compute no new ones."
+            ),
+            messages=[{"role": "user", "content": facts}],
+        )
+        return text_of(model_reply)
+
+    norfolk_explanation = explain_result(norfolk_facts)
+    {
+        "explanation": norfolk_explanation,
+        "numbers not in the facts": numbers_not_given(norfolk_explanation, norfolk_facts),
+    }
+    return
+
+
+@app.cell(hide_code=True)
+def _(mo):
+    mo.md(r"""
     ## ✏️ C · Your Own Sentence
 
     1. Change `SENTENCE` to something a home buyer of your own might write, and run the cells again. Is the county the one you meant?
     2. Write a sentence that names no county and no town. In a markdown cell, describe what the model did and what your product should do then.
     3. In `INSTRUCTIONS`, change one word, such as *county* to *town*, and run `ask_for_values` again. In a markdown cell, describe what changed and whether `check_values` caught it.
+    4. Change `PRIORITY_SENTENCE` to a sentence of your own, and predict the label before you run it. Then write one that fits no label, and check that the product asks again.
+    5. In `explain_result`, delete *and compute no new ones*, and run it again. Does `numbers_not_given` list anything now?
 
     **Going further.** Ask your agent to add a third value, the number of bedrooms, to the JSON and to `check_values`.
     """)
@@ -791,7 +919,7 @@ def _(mo):
     # 🚀 This Week's Work
 
     1. **What is due is listed under *Before next session* in the post-class notes.** I post them on the session page after each class, with the sections we reached, and the checkpoint on Canvas lists the same items.
-    2. **[The final project](/assignments/final-project/)**: the link to your repository, with your plan committed, is due Sunday 12/6. Commit the plan before any code. Then add the AI step your plan describes. If it pulls values out of what the user typed, build it the way section 3 does: the instructions, a check on every reply, and `?` in the query. Try it on inputs whose answer you know, as section 4 does with 10 sentences.
+    2. **[The final project](/assignments/final-project/)**: the link to your repository, with your plan committed, is due Sunday 12/6. Commit the plan before any code. Then add the AI step your plan describes, built the way section 3 builds the same kind: values pulled out with a check and `?`, a category checked against your list, or an explanation of numbers your code computed. Try it on inputs whose answer you know, as section 4 does with 10 sentences.
     """)
     return
 
@@ -804,6 +932,7 @@ def _(mo):
     - [ ] I can explain how a model writes text one piece at a time, and why the same request can get a different reply
     - [ ] I can name what leaves my computer when my product calls a model
     - [ ] I can turn a model's reply into values my code checks before it uses them
+    - [ ] I can say which kind of AI step my product needs: pulling values out, choosing a category, or explaining a result
     - [ ] I can put a value the model wrote into a query with `?`, and explain what an f-string would allow
     - [ ] I can test an AI step on sentences with known answers, and price the test from `usage`
     - [ ] I can explain what makes a model with a tool an agent
