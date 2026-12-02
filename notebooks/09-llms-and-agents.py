@@ -263,25 +263,25 @@ def _(mo):
 
 
 @app.cell
-def _(mo):
-    get_microgpt = mo.ui.run_button(label="Save input.txt and scripts/microgpt.py")
-    get_microgpt
-    return (get_microgpt,)
+def _(mo, requests, town_names):
+    # Clicking the button runs save_microgpt, which writes input.txt and scripts/microgpt.py.
+    def save_microgpt(_value):
+        try:
+            _root = mo.notebook_dir().parent
+            (_root / "input.txt").write_text("\n".join(town_names) + "\n")
+            (_root / "scripts").mkdir(exist_ok=True)
+            _reply = requests.get(
+                "https://gist.githubusercontent.com/karpathy/8627fe009c40f57531cb18360106ce95/raw/14fb038816c7aae0bb9342c2dbf1a51dd134a5ff/microgpt.py",
+                timeout=60,
+            )
+            _reply.raise_for_status()
+            (_root / "scripts" / "microgpt.py").write_text(_reply.text)
+        except (OSError, requests.RequestException) as _error:
+            mo.status.toast("Error: the files were not saved", str(_error), kind="danger")
+        else:
+            mo.status.toast("Saved input.txt and scripts/microgpt.py")
 
-
-@app.cell
-def _(get_microgpt, mo, requests, town_names):
-    mo.stop(not get_microgpt.value, "Click the button to save input.txt and scripts/microgpt.py.")
-    _root = mo.notebook_dir().parent
-    (_root / "input.txt").write_text("\n".join(town_names) + "\n")
-    (_root / "scripts").mkdir(exist_ok=True)
-    _reply = requests.get(
-        "https://gist.githubusercontent.com/karpathy/8627fe009c40f57531cb18360106ce95/raw/14fb038816c7aae0bb9342c2dbf1a51dd134a5ff/microgpt.py",
-        timeout=60,
-    )
-    _reply.raise_for_status()
-    (_root / "scripts" / "microgpt.py").write_text(_reply.text)
-    "Saved input.txt and scripts/microgpt.py"
+    mo.ui.button(label="Save input.txt and scripts/microgpt.py", on_click=save_microgpt)
     return
 
 
