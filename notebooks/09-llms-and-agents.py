@@ -304,6 +304,27 @@ def _(mo):
 @app.cell(hide_code=True)
 def _(mo):
     mo.md(r"""
+    > **Advanced**
+    >
+    > microgpt prints `num params: 4192` when it starts. Each token is one of 27: the 24 letters in the town names, the space, the hyphen and the marker for the start and end of a name. The model keeps 16 numbers for each token, and the parameters are its tables of numbers added together:
+    >
+    > | Part | What it holds | Numbers |
+    > |---|---|---|
+    > | Token embedding | 16 numbers for each of the 27 tokens | 27 × 16 = 432 |
+    > | Position embedding | 16 numbers for each of the 16 positions in a name | 16 × 16 = 256 |
+    > | Attention | four 16 × 16 tables: query, key, value and output | 4 × 256 = 1,024 |
+    > | MLP | a 64 × 16 table and a 16 × 64 table | 2 × 1,024 = 2,048 |
+    > | Output | 16 numbers for each of the 27 tokens it can pick next | 27 × 16 = 432 |
+    > | **Total** | | **4,192** |
+    >
+    > A real LLM has the same parts, each much larger: about 100,000 tokens, thousands of numbers for each, and dozens of layers where microgpt has one.
+    """)
+    return
+
+
+@app.cell(hide_code=True)
+def _(mo):
+    mo.md(r"""
     # 3. Building an AI Step
 
     `town-bills-app.py` asks for a price and a county. In the final project, an AI step lets a person type what they want in their own words. Here we build that step for the towns.
@@ -545,7 +566,7 @@ def _(ask_for_values, check_values, duckdb, towns_in_county_with_fstring):
 @app.cell(hide_code=True)
 def _(mo):
     mo.md(r"""
-    If the model copied the text, the f-string returned every town, and `check_values` caught it, because no county has that name. The check is the first defense and `?` is the second: with `?`, the value goes beside the query as a parameter, and the database never reads it as SQL.
+    If the model copied the text, the f-string returned every town, and `check_values` caught it, because no county has that name. The check is the first defense and `?` is the second. A query that takes its values through `?` is called a **parameterized query**: the value goes beside the query as a parameter, and the database never reads it as SQL.
     """)
     return
 
