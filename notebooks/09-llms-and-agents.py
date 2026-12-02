@@ -405,7 +405,7 @@ def _(first_request, mo):
 @app.cell(hide_code=True)
 def _(mo):
     mo.md(r"""
-    **Ask for JSON.** **Instructions** go in `system`, beside the messages, on every request. Ours ask for JSON with two keys, and give the model the list of counties, so that it answers with names our database uses. `read_json` turns the text into a dictionary. Models sometimes wrap JSON in a code block, which `read_json` removes first.
+    **Ask for JSON.** **Instructions** go in `system`, beside the messages, on every request. Ours ask for JSON with two keys, and give the model the list of counties, so that it answers with names our database uses. When the buyer names no place in Massachusetts, they ask for `null`, which Python reads as `None`, so the model is not pushed into guessing a county. `read_json` turns the text into a dictionary. Models sometimes wrap JSON in a code block, which `read_json` removes first.
     """)
     return
 
@@ -415,7 +415,8 @@ def _(MODEL, client, county_names, json, text_of):
     INSTRUCTIONS = (
         "Read what a home buyer wrote. Reply with JSON only, with two keys: "
         '"price", the price of the house in dollars as a number, and '
-        '"county", one of these Massachusetts counties: ' + ", ".join(county_names) + "."
+        '"county", one of these Massachusetts counties: ' + ", ".join(county_names)
+        + ", or null if the buyer names no place in Massachusetts."
     )
 
     def read_json(text):
@@ -480,8 +481,9 @@ def _(county_names):
             problems.append(f"the price is not a number: {asked_price!r}")
         elif not 50_000 <= asked_price <= 20_000_000:
             problems.append(f"the price is outside 50,000 to 20,000,000: {asked_price}")
-        if values.get("county") not in county_names:
-            problems.append(f"not a county in the database: {values.get('county')!r}")
+        asked_county = values.get("county")
+        if asked_county is not None and asked_county not in county_names:
+            problems.append(f"not a county in the database: {asked_county!r}")
         return problems
 
     [
@@ -494,7 +496,7 @@ def _(county_names):
 @app.cell(hide_code=True)
 def _(mo):
     mo.md(r"""
-    The first reply passes. The second has two problems, because the price is text and Boston is a city, which no county is named after.
+    The first reply passes. The second has two problems, because the price is text and Boston is a city, which no county is named after. A county of `None` is not a problem here: it means the buyer named no place, and the product asks where.
 
     **Into the query.** The next function finds the towns of a county. It puts the county into the query with an f-string, as notebook 8 did before it used `?`.
     """)
@@ -574,6 +576,8 @@ def _(ask, ask_for_values, check_values):
         problems = check_values(values)
         if problems:
             return "The AI step could not read that: " + "; ".join(problems)
+        if values["county"] is None:
+            return "Which part of Massachusetts? Name a town or a county."
         return ask(
             """
             SELECT t.name AS town,
@@ -726,7 +730,7 @@ def _(mo):
     ## ✏️ C · Your Own Sentence
 
     1. Change `SENTENCE` to something a home buyer of your own might write, and run the cells again. Is the county the one you meant?
-    2. Write a sentence that names no county and no town. In a markdown cell, describe what the model did and what your product should do then.
+    2. Write a sentence that names no county and no town, and run `find_towns` on it. In a markdown cell, describe what the model put in `county`, and what your own product should do when it gets `None`.
     3. In `INSTRUCTIONS`, change one word, such as *county* to *town*, and run `ask_for_values` again. In a markdown cell, describe what changed and whether `check_values` caught it.
     4. Change `PRIORITY_SENTENCE` to a sentence of your own, and predict the label before you run it. Then write one that fits no label, such as one about trains, and look at what the model does. In a markdown cell, describe how you would let it say that nothing fits.
     5. In `explain_result`, delete *and compute no new ones*, and run it again. Does `numbers_not_given` list anything now?
@@ -743,7 +747,7 @@ def _(mo):
 
     One sentence that works tells you little. A test set is a list of sentences with the answer written next to each one before the model sees them. Run them all, and count how many come back right. When you change the instructions or the model, run the same list again and compare the count. Testing a model this way is called an **eval**.
 
-    Each answer below was written down from the database: Quincy and Wellesley are in Norfolk, Cambridge in Middlesex, Amherst in Hampshire.
+    A useful test set has one sentence for each way a buyer might write. Each sentence below is a different kind, and its answer was written down from the database before the model saw it: Amherst is in Hampshire; the town of Franklin is in Norfolk, not in Franklin County; Dorchester is part of Boston, in Suffolk. A sentence that names no place has `None` as its answer, the `null` the instructions ask for.
     """)
     return
 
@@ -751,16 +755,12 @@ def _(mo):
 @app.cell
 def _():
     TEST_SENTENCES = [
-        ("We want a house in Norfolk County for about $650,000.", 650_000, "Norfolk"),
-        ("Looking around Worcester, budget 400k.", 400_000, "Worcester"),
-        ("A condo near Cambridge, 1.1 million dollars.", 1_100_000, "Middlesex"),
-        ("Something in Springfield for $300,000.", 300_000, "Hampden"),
-        ("Our budget is half a million and we like Salem.", 500_000, "Essex"),
-        ("Retiring to Barnstable on the Cape, around $900,000.", 900_000, "Barnstable"),
-        ("Close to Amherst for my job at the university, $550,000.", 550_000, "Hampshire"),
-        ("A family home in Quincy, 750 thousand.", 750_000, "Norfolk"),
-        ("We are moving to Pittsfield and can spend $350,000.", 350_000, "Berkshire"),
-        ("Wellesley, a house with a yard, about $1,200,000.", 1_200_000, "Norfolk"),
+        ("a county by name", "We want a house in Norfolk County for about $650,000.", 650_000, "Norfolk"),
+        ("the price in words", "Our budget is half a million and we like Salem.", 500_000, "Essex"),
+        ("a town, not a county", "Close to Amherst for my job at the university, $550,000.", 550_000, "Hampshire"),
+        ("a town named like another county", "Something in Franklin, around 450k.", 450_000, "Norfolk"),
+        ("part of Boston", "A condo in Dorchester for $550,000.", 550_000, "Suffolk"),
+        ("no place at all", "We have two kids and about $800,000 to spend.", 800_000, None),
     ]
     len(TEST_SENTENCES)
     return (TEST_SENTENCES,)
@@ -770,11 +770,12 @@ def _():
 def _(TEST_SENTENCES, ask_for_values, pl):
     _rows = []
     _input_tokens = _output_tokens = 0
-    for _sentence, _expected_price, _expected_county in TEST_SENTENCES:
+    for _kind, _sentence, _expected_price, _expected_county in TEST_SENTENCES:
         _values, _reply = ask_for_values(_sentence)
         _input_tokens += _reply.usage.input_tokens + (_reply.usage.cache_read_input_tokens or 0)
         _output_tokens += _reply.usage.output_tokens
         _rows.append({
+            "kind": _kind,
             "sentence": _sentence,
             "expected": f"{_expected_price:,} {_expected_county}",
             "the model": f"{_values.get('price')} {_values.get('county')}",
@@ -816,10 +817,10 @@ def _(mo):
 
     ## ✏️ D · A Sentence of Your Own
 
-    1. Add one sentence to `TEST_SENTENCES`, with its answer, that you expect the model to get wrong. Run the test again. Did it?
+    1. Add a sentence of a kind the list does not have yet, with its kind and its answer written before you run it. Some kinds to try: a price given as a range, a monthly rent, a town outside Massachusetts, two towns in different counties, a misspelled town, an instruction hidden in the sentence. Run the test again. Did the model give the answer you wrote? In a markdown cell, say whether that answer is what your product should want.
     2. In a markdown cell, write the count, the cost of one request, and what that cost would be if 1,000 people used your product once a day for a month.
 
-    **Going further.** Write a second version of `INSTRUCTIONS`, such as one that gives an example sentence and its JSON. Run the same 10 sentences with each version and compare the count and the cost.
+    **Going further.** Write a second version of `INSTRUCTIONS`, such as one that gives an example sentence and its JSON. Run the same sentences with each version and compare the count and the cost.
     """)
     return
 
@@ -926,7 +927,7 @@ def _(mo):
     # 🚀 This Week's Work
 
     1. **What is due is listed under *Before next session* in the post-class notes.** I post them on the session page after each class, with the sections we reached, and the checkpoint on Canvas lists the same items.
-    2. **[The final project](/assignments/final-project/)**: the link to your repository, with your plan committed, is due Sunday 12/6. Commit the plan before any code. Then add the AI step your plan describes, built the way section 3 builds the same kind: values pulled out with a check and `?`, a category checked against your list, or an explanation of numbers your code computed. Try it on inputs whose answer you know, as section 4 does with 10 sentences.
+    2. **[The final project](/assignments/final-project/)**: the link to your repository, with your plan committed, is due Sunday 12/6. Commit the plan before any code. Then add the AI step your plan describes, built the way section 3 builds the same kind: values pulled out with a check and `?`, a category checked against your list, or an explanation of numbers your code computed. Try it on inputs whose answer you know, one of each kind a user might write, as section 4 does.
     """)
     return
 
