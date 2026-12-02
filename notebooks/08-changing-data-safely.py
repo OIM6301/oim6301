@@ -406,7 +406,7 @@ def _(mo):
 @app.cell(hide_code=True)
 def _(mo):
     mo.md(r"""
-    **Write `?` where the value goes.** The value travels beside the query as a **parameter**, and the database never reads it as SQL. In DuckDB, `.sql()` takes the values in `params`, one for each `?`, in order.
+    **Write `?` where the value goes.** The value travels beside the query as a **parameter**, and the database never reads it as SQL. A query written this way is called a **parameterized query**. In DuckDB, `.sql()` takes the values in `params`, one for each `?`, in order.
     """)
     return
 
